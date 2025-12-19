@@ -31,6 +31,14 @@
 
 #include <sys/abi_types.h>
 
+#ifdef __CHERI__
+#include <sys/types.h>
+#include <sys/proc.h>
+#include <sys/sysent.h>
+
+#include <cheri/cheri.h>
+#endif
+
 /*
  * Helper types and macros for translating objects between different ABIs.
  */
@@ -81,5 +89,58 @@
 	CP((src).fld, (dst).fld, sec);				\
 	FU64_CP((src).fld, (dst).fld, frac);			\
 } while (0)
+
+/*
+ * Macros to create userspace capabilities from virtual addresses.
+ * Addresses are assumed to be relative to the current userspace
+ * thread's address space and are created from the DDC or PCC of
+ * the current PCB.
+ */
+#ifdef __CHERI__
+#define	__USER_MIN_PTR_ADDR	4096
+#define	__USER_MAX_PTR_ADDR	curthread->td_proc->p_sysent->sv_maxuser
+/*
+ * Derive out-of-bounds and small values from NULL.  This allows common
+ * sentinel values to work.
+ */
+#define __USER_CFROMPTR(ptr, srccap)					\
+    ((void *)(uintptr_t)(ptr) == NULL ? NULL :				\
+     ((ptraddr_t)(ptr) < __USER_MIN_PTR_ADDR ||				\
+      (ptraddr_t)(ptr) >= __USER_MAX_PTR_ADDR) ?			\
+	(void *)(uintptr_t)(ptraddr_t)(ptr) :				\
+	__builtin_cheri_address_set((srccap), (ptraddr_t)(ptr)))
+
+#define	USER_PTR_UNBOUND(ptr)						\
+	__USER_CFROMPTR((ptr), __USER_DDC)
+
+#define	USER_CODE_PTR(ptr)						\
+	__USER_CFROMPTR((ptr), __USER_PCC)
+
+#define	USER_PTR(ptr, len)						\
+({									\
+	void * __capability unbound = USER_PTR_UNBOUND(ptr);		\
+	(security_cheri_bound_legacy_capabilities &&			\
+	    __builtin_cheri_tag_get(unbound) ?				\
+	    __builtin_cheri_bounds_set(unbound, (len)) : unbound);	\
+})
+
+#else /* !__CHERI__ */
+
+#define	USER_PTR_UNBOUND(ptr)	((void *)(uintptr_t)(ptr))
+#define	USER_CODE_PTR(ptr)	((void *)(uintptr_t)(ptr))
+#define	USER_PTR(ptr, len)	((void *)(uintptr_t)(ptr))
+
+#endif /* !__CHERI__ */
+
+#define	USER_PTR_ADDR(ptr)	USER_PTR_UNBOUND(ptr)
+#define	USER_PTR_ARRAY(objp, cnt) \
+     USER_PTR((objp), sizeof(*(objp)) * (cnt))
+#define	USER_PTR_OBJ(objp)	USER_PTR((objp), sizeof(*(objp)))
+/*
+ * NOTE: we can't place tigher bounds because we don't know what the
+ * length is until after we use it.
+ */
+#define	USER_PTR_STR(strp)	USER_PTR_UNBOUND(strp)
+#define	USER_PTR_PATH(path)	USER_PTR((path), MAXPATHLEN)
 
 #endif /* !_ABI_COMPAT_H_ */
