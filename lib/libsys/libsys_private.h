@@ -92,6 +92,12 @@ enum {
 	INTERPOS_MAX
 };
 
+#define _INTERPOS_LIBSYS(type, idx, ...)			\
+    ((type *)*(__libsys_interposing_slot(idx)))(__VA_ARGS__)
+#define INTERPOS_LIBSYS(syscall, ...)				\
+    _INTERPOS_LIBSYS(__sys_## syscall ##_t, INTERPOS_## syscall	\
+    __VA_OPT__(,) __VA_ARGS__)
+
 /*
  * Get kern.osreldate to detect ABI revisions.  Explicitly
  * ignores value of $OSVERSION and caches result.
