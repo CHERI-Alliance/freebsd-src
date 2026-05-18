@@ -44,20 +44,28 @@ extern int _DYNAMIC;
 void *__elf_aux_vector;
 
 #ifndef PIC
+#ifdef __CHERI__
+extern Elf_Auxinfo *__auxargs;	/* This will be NULL when dynamically linked */
+#pragma weak __auxargs
+#endif
+
 void
 __init_elf_aux_vector(void)
 {
 	extern char **environ;
-	Elf_Addr *sp;
 
 	if (&_DYNAMIC != NULL)
 		return;
 
 	if (__elf_aux_vector == NULL) {
-		sp = (Elf_Addr *)environ;
+#ifdef __CHERI__
+		__elf_aux_vector = __auxargs;
+#else
+		Elf_Addr *sp = (Elf_Addr *)environ;
 		while (*sp++ != 0)
 			;
 		__elf_aux_vector = (Elf_Auxinfo *)sp;
+#endif
 	}
 }
 #endif
