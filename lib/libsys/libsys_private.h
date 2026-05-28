@@ -81,7 +81,9 @@ enum {
 	INTERPOS_kevent,
 	INTERPOS_wait6,
 	INTERPOS_ppoll,
+#ifndef __CHERI__
 	INTERPOS_map_stacks_exec,
+#endif
 	INTERPOS_fdatasync,
 	INTERPOS_clock_nanosleep,
 	INTERPOS__reserved0, /* was distribute_static_tls */
