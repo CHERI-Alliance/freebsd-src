@@ -99,7 +99,6 @@ _libc_obj_suffix=pico
 _libc_obj_suffix=nossppico
 .endif
 
-
 # Extract all the .o files from libc_nossp_pic.a and libsys_pic.a. This
 # ensures that we don't accidentally pull in the interposing table or
 # similar by linking directly against libc_nossp_pic.a
