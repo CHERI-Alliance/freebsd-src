@@ -754,7 +754,8 @@ umtx_abs_timeout_init(struct umtx_abs_timeout *timo, int clockid,
 	error = umtx_check_clockid(clockid);
 	if (error != 0)
 		return (error);
-	error = kern_clock_gettime(curthread, clockid, &timo->cur);
+	error = kern_clock_gettime(curthread, clockid,
+	    __unbounded_addressof(timo->cur));
 	if (error != 0)
 		return (error);
 	timo->clockid = clockid;
@@ -867,7 +868,7 @@ umtx_abs_timeout_getsbt(struct umtx_abs_timeout *timo, sbintime_t *sbt,
 	case CLOCK_TAI: /* Boot time is not necessarily stable in TAI */
 	default:
 		error = kern_clock_gettime(curthread, timo->clockid,
-		    &timo->cur);
+		    __unbounded_addressof(timo->cur));
 		if (error != 0)
 			return (error);
 		if (timespeccmp(&timo->end, &timo->cur, <=))
@@ -3855,7 +3856,7 @@ again:
 				error = EINTR;
 			if (error == EINTR) {
 				kern_clock_gettime(curthread, timo.clockid,
-				    &timo.cur);
+				    __unbounded_addressof(timo.cur));
 				timespecsub(&timo.end, &timo.cur,
 				    &timeout->_timeout);
 			}
