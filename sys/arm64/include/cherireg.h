@@ -80,6 +80,7 @@
 
 /* Supported architecture permission bits feature flags */
 #define	HAS_CHERI_PERM_LOAD_STORE_CAP
+#define	HAS_CHERI_PERM_SEAL
 
 /*
  * Macros defining initial permission sets:

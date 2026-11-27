@@ -375,6 +375,10 @@ vmspace_alloc(uintptr_t min, uintptr_t max, pmap_pinit_t pinit)
 	vm->vm_taddr = 0;
 	vm->vm_daddr = 0;
 	vm->vm_maxsaddr = 0;
+#ifdef HAS_CHERI_PERM_SEAL
+	init_unrhdr(&vm->vm_sealtype_unr, CHERI_OTYPE_USER_MIN,
+	    CHERI_OTYPE_USER_MAX, UNR_NO_MTX);
+#endif
 	return (vm);
 }
 
@@ -411,6 +415,10 @@ vmspace_dofree(struct vmspace *vm)
 	 * the pmap module to reclaim anything left.
 	 */
 	(void)vm_map_clear(&vm->vm_map);
+
+#ifdef HAS_CHERI_PERM_SEAL
+	clear_unrhdr(&vm->vm_sealtype_unr);
+#endif
 
 	pmap_release(vmspace_pmap(vm));
 	vm->vm_map.pmap = NULL;
@@ -554,6 +562,56 @@ vmspace_switch_aio(struct vmspace *newvm)
 
 	vmspace_free(oldvm);
 }
+
+#ifdef HAS_CHERI_PERM_SEAL
+int
+vmspace_sealtype_alloc(struct vmspace *vm)
+{
+	struct vm_map *map;
+	int type;
+
+	map = &vm->vm_map;
+	vm_map_lock(map);
+	if (map->busy)
+		vm_map_wait_busy(map);
+
+	type = alloc_unr(&vm->vm_sealtype_unr);
+
+	vm_map_unlock(map);
+
+	return (type);
+}
+
+int
+vmspace_sealtype_free(struct vmspace *vm, int type)
+{
+	struct unrhdr *uh;
+	struct vm_map *map;
+	int tmp;
+
+	uh = &vm->vm_sealtype_unr;
+
+	map = &vm->vm_map;
+	vm_map_lock(map);
+	if (map->busy)
+		vm_map_wait_busy(map);
+
+	/* Probe for prior allocation */
+	tmp = alloc_unr_specific(uh, type);
+	if (tmp != -1) {
+		free_unr(uh, tmp);
+		vm_map_unlock(map);
+		return (ENOENT);
+	}
+
+	/* TODO: enqueue for revocation */
+
+	free_unr(uh, type);
+
+	vm_map_unlock(map);
+	return (0);
+}
+#endif
 
 void
 _vm_map_lock(vm_map_t map, const char *file, int line)
@@ -4819,6 +4877,10 @@ vmspace_fork(struct vmspace *vm1, vm_ooffset_t *fork_charge)
 		vmspace_free(vm2);
 		return (NULL);
 	}
+
+#ifdef HAS_CHERI_PERM_SEAL
+	copy_unhdr(&vm1->vm_sealtype_unr, &vm2->vm_sealtype_unr, UNR_NO_MTX);
+#endif
 
 	new_map->anon_loc = old_map->anon_loc;
 	new_map->flags |= old_map->flags & (MAP_ASLR | MAP_ASLR_IGNSTART |

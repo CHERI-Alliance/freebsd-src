@@ -68,6 +68,10 @@
 #include <sys/sx.h>
 #include <sys/_mutex.h>
 
+#ifdef HAS_CHERI_PERM_SEAL
+#include <sys/_unrhdr.h>
+#endif
+
 /*
  *	Types defined:
  *
@@ -323,6 +327,9 @@ struct vmspace {
 	vm_offset_t vm_stacktop; /* top of the stack, may not be page-aligned */
 	uintptr_t vm_shp_base;	/* shared page pointer */
 	u_int vm_refcnt;	/* number of references */
+#ifdef HAS_CHERI_PERM_SEAL
+	struct unrhdr vm_sealtype_unr; /* (d) allocated seal capabilities */
+#endif
 	/*
 	 * Keep the PMAP last, so that CPU-specific variations of that
 	 * structure on a single architecture don't result in offset

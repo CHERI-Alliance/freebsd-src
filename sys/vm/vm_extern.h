@@ -124,6 +124,10 @@ struct vmspace *vmspace_acquire_ref(struct proc *);
 void vmspace_free(struct vmspace *);
 void vmspace_exitfree(struct proc *);
 void vmspace_switch_aio(struct vmspace *);
+#ifdef HAS_CHERI_PERM_SEAL
+int vmspace_sealtype_alloc(struct vmspace *);
+int vmspace_sealtype_free(struct vmspace *, int);
+#endif
 void vnode_pager_setsize(struct vnode *, vm_ooffset_t);
 void vnode_pager_purge_range(struct vnode *, vm_ooffset_t, vm_ooffset_t);
 int vslock(void *, size_t, vm_prot_t);
