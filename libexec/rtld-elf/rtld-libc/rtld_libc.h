@@ -43,6 +43,8 @@
 #define _pthread_mutex_destroy(mtx)	(void)0
 #define __libc_interposing error, must not use this variable inside rtld
 
+struct sigaction;
+
 int	__sys_close(int);
 void	__sys__exit(int) __dead2;
 int	__sys_fcntl(int, int, intptr_t);
@@ -51,7 +53,9 @@ int	__sys_fstatat(int, const char *, struct stat *, int);
 int	__sys___getcwd(char *, size_t);
 int	__sys_open(const char *, int, int);
 int	__sys_openat(int, const char *, int, int);
+int	__sys_sigaction(int, const struct sigaction *, struct sigaction *);
 int	__sys_sigprocmask(int, const sigset_t *, sigset_t *);
+int	__sys_thr_exit(long *);
 int	__sys_thr_kill(long, int);
 int	__sys_thr_self(long *);
 __ssize_t	__sys_pread(int, void *, __size_t, __off_t);

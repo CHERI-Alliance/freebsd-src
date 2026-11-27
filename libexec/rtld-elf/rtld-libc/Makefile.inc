@@ -65,6 +65,9 @@ _libsys_other_objects+=	__fcntl __open __openat
 .else
 _libsys_other_objects+=	_fcntl _open _openat
 .endif
+.ifdef CHERI_LIB_C18N
+_libsys_other_objects+=thr_exit _sigaction
+.endif
 # A few other bits from libc_nossp_pic:
 _libc_other_objects= sigsetjmp lstat stat _setjmp setjmp setjmperr
 
