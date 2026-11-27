@@ -58,6 +58,7 @@ _libsys_other_objects= fstat fstatat fstatfs syscall \
     sysarch __sysctl issetugid __getcwd utrace getpid \
     thr_self thr_kill pread mmap lseek _exit \
     getdirentries _close _read \
+    __sysctlbyname \
     _sigprocmask _write readlink ___realpathat
 .if ${MACHINE_ABI:Mpurecap}
 _libsys_other_objects+=	__fcntl __open __openat
