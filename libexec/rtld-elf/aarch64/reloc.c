@@ -39,6 +39,9 @@
 
 #include "debug.h"
 #include "rtld.h"
+#ifdef CHERI_LIB_C18N
+#include "rtld_c18n.h"
+#endif
 #include "rtld_printf.h"
 
 #ifdef __CHERI__
@@ -130,7 +133,13 @@ void
 init_pltgot(Plt_Entry *plt)
 {
 	if (plt->pltgot != NULL) {
-		plt->pltgot[1] = (uintptr_t)plt;
+#ifdef CHERI_LIB_C18N
+		if (ld_c18n_enabled)
+			plt->pltgot[1] = (uintptr_t)cheri_seal(plt,
+			    sealer_pltgot);
+		else
+#endif
+			plt->pltgot[1] = (uintptr_t)plt;
 		plt->pltgot[2] = (uintptr_t)rtld_bind_start_fptr;
 	}
 }
@@ -513,6 +522,15 @@ reloc_plt(Plt_Entry *plt, int flags, RtldLockState *lockstate)
 				}
 				target = (uintptr_t)make_function_pointer(def,
 				    defobj);
+#ifdef CHERI_LIB_C18N
+				target = (uintptr_t)tramp_intern(plt,
+				    plt->compart_id,
+				    &(struct tramp_data) {
+					.target = (void *)target,
+					.defobj = defobj,
+					.def = def,
+				    });
+#endif
 				/*
 				 * Ignore ld_bind_not as it requires lazy
 				 * binding
@@ -599,6 +617,14 @@ reloc_jmpslots(Plt_Entry *plt, int flags, RtldLockState *lockstate)
 				continue;
 			}
 			target = (uintptr_t)make_function_pointer(def, defobj);
+#ifdef CHERI_LIB_C18N
+			target = (uintptr_t)tramp_intern(plt, plt->compart_id,
+			    &(struct tramp_data) {
+				.target = (void *)target,
+				.defobj = defobj,
+				.def = def,
+			    });
+#endif
 			reloc_jmpslot(where, target, defobj, obj,
 			    (const Elf_Rel *)rela);
 			break;
@@ -628,6 +654,15 @@ reloc_iresolve_one(Obj_Entry *obj, const Elf_Rela *rela,
 	ptr = (uintptr_t)(obj->relocbase + rela->r_addend);
 #endif
 	lock_release(rtld_bind_lock, lockstate);
+#ifdef CHERI_LIB_C18N
+	ptr = (uintptr_t)tramp_intern(NULL, RTLD_COMPART_ID,
+	    &(struct tramp_data) {
+		.target = (void *)ptr,
+		.defobj = obj,
+		.sig = (struct func_sig) { .valid = true,
+		    .reg_args = 8, .mem_args = false, .ret_args = ONE },
+	    });
+#endif
 	target = call_ifunc_resolver(ptr);
 	wlock_acquire(rtld_bind_lock, lockstate);
 	*where = target;
@@ -909,11 +944,28 @@ reloc_non_plt(Obj_Entry *obj, Obj_Entry *obj_rtld, int flags,
 				get_codesegment_cap(obj),
 				(Elf_Addr)(uintptr_t)obj->relocbase,
 				rela->r_addend);
+#ifdef CHERI_LIB_C18N
+			*(void **)where = tramp_intern(NULL, RTLD_COMPART_ID,
+			    &(struct tramp_data) {
+				.target = *(void **)where,
+				.defobj = obj
+			    });
+#endif
 			break;
 #endif /* __CHERI__ */
 		case R_AARCH64_ABS64:
 		case R_AARCH64_GLOB_DAT:
 			*where = symval + rela->r_addend;
+#ifdef CHERI_LIB_C18N
+			if (ELF_ST_TYPE(def->st_info) == STT_FUNC)
+			*where = (Elf_Addr)tramp_intern(NULL,
+			compart_id_for_address(obj, (Elf_Addr)where),
+			    &(struct tramp_data) {
+				.target = (void *)(uintptr_t)*where,
+				.defobj = defobj,
+				.def = def,
+			    });
+#endif
 			break;
 		case R_AARCH64_COPY:
 #ifdef __CHERI__
@@ -1037,6 +1089,13 @@ reloc_non_plt(Obj_Entry *obj, Obj_Entry *obj_rtld, int flags,
 			break;
 		case R_AARCH64_FUNC_RELATIVE:
 			*where = (Elf_Addr)(obj->relocbase + rela->r_addend);
+#ifdef CHERI_LIB_C18N
+			*where = (Elf_Addr)tramp_intern(NULL, RTLD_COMPART_ID,
+			    &(struct tramp_data) {
+				.target = (void *)(uintptr_t)*where,
+				.defobj = obj
+			    });
+#endif
 			break;
 		case R_AARCH64_NONE:
 			break;

@@ -18,6 +18,10 @@ MK_UBSAN=	no
 # one cannot turn it back on.
 FORTIFY_SOURCE=	0
 
+.if ${MACHINE_ABI:Mpurecap} && ${MACHINE_CPUARCH} == "aarch64"
+CHERI_LIB_C18N=
+.endif
+
 .if !defined(NEED_COMPAT)
 CONFS=		libmap.conf
 .endif

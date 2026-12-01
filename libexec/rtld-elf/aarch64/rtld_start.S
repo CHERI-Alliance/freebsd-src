@@ -30,6 +30,10 @@
 #include <sys/cdefs.h>
 #include <sys/elf_common.h>
 
+#define	IN_ASM
+#include "rtld_c18n_machdep.h"
+#undef IN_ASM
+
 /*
  * Pure-capability:
  *
@@ -147,7 +151,11 @@ ENTRY(_rtld_bind_start)
 	ldr	PTR(0), [PTR(16), #-PTR_WIDTH]
 
 	/* Call into rtld */
-	bl	_rtld_bind
+	adrp	PTR(10), :got:rtld_bind_fptr
+	ldr	PTR(10), [PTR(10), :got_lo12:rtld_bind_fptr]
+	ldr	PTR(10), [PTR(10)]
+	/* Under c18n, the trampoline always clears c10, a scratch register. */
+	blr	PTR(10)
 
 	/* Backup the address to branch to */
 	mov	PTR(16), PTR(0)
