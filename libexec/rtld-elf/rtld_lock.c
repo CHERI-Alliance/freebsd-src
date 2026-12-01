@@ -163,10 +163,11 @@ def_lock_acquire(Lock *l, bool wlock)
 		}
 	} else {
 		for (;;) {
-			sigprocmask(SIG_BLOCK, &fullsigmask, &tmp_oldsigmask);
+			__sys_sigprocmask(SIG_BLOCK, &fullsigmask,
+			    &tmp_oldsigmask);
 			if (def_lock_acquire_set(l, wlock))
 				break;
-			sigprocmask(SIG_SETMASK, &tmp_oldsigmask, NULL);
+			__sys_sigprocmask(SIG_SETMASK, &tmp_oldsigmask, NULL);
 		}
 		if (atomic_fetchadd_int(&wnested, 1) == 0)
 			oldsigmask = tmp_oldsigmask;
@@ -195,7 +196,7 @@ def_lock_release(void *lock)
 	if (ld_fast_sigblock)
 		sig_fastunblock();
 	else if (atomic_fetchadd_int(&wnested, -1) == 1)
-		sigprocmask(SIG_SETMASK, &oldsigmask, NULL);
+		__sys_sigprocmask(SIG_SETMASK, &oldsigmask, NULL);
 }
 
 static int
