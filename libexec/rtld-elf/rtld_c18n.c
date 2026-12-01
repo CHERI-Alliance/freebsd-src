@@ -71,6 +71,7 @@
 #include <machine/sigframe.h>
 
 #include <cheri/c18n.h>
+#include <cheri/sealcap.h>
 
 #include <errno.h>
 #include <signal.h>
@@ -83,7 +84,7 @@
 #include "rtld_libc.h"
 #include "rtld_utrace.h"
 
-#define rtld_fatal(...) _rtld_error(__VA_ARGS__); rtld_die()
+#define rtld_fatal(args...) do { _rtld_error(args); rtld_die(); } while(0)
 #define rtld_require(cond, args...) if (!(cond)) { rtld_fatal(args); }
 
 _Static_assert(
@@ -127,7 +128,7 @@ uintptr_t sealer_pltgot;
  */
 const char *ld_c18n_disable_env;
 const char *ld_c18n_enable_env;
-bool ld_c18n_enable;
+bool ld_c18n_enabled;
 
 /*
  * Compartmentalisation information exported to the kernel
@@ -922,7 +923,7 @@ dl_c18n_get_trusted_stack(uintptr_t pc)
 
 	struct trusted_frame *tf;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		return (NULL);
 
 	tf = get_trusted_stk();
@@ -952,7 +953,7 @@ dl_c18n_unwind_trusted_stack(void *rcsp, void *target)
 	struct trusted_frame *cur, *tf;
 	sigset_t nset, oset;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		return;
 
 	/*
@@ -1039,7 +1040,7 @@ dl_c18n_is_trampoline(uintptr_t pc, void *tfs)
 {
 	struct trusted_frame *tf;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		return (0);
 
 	tf = cheri_unseal(tfs, sealer_trusted_stk);
@@ -1054,7 +1055,7 @@ dl_c18n_pop_trusted_stack(struct dl_c18n_compart_state *state, void *tfs)
 {
 	struct trusted_frame *tf;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		return (NULL);
 
 	tf = cheri_unseal(tfs, sealer_trusted_stk);
@@ -1355,7 +1356,7 @@ tramp_intern(const Plt_Entry *plt, compart_id_t caller,
 	ptraddr_t key;
 	int exp;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		return (data->target);
 
 	/*
@@ -1559,7 +1560,7 @@ dl_c18n_get_trampoline_target(const void *addr)
 {
 	struct tramp_header *header;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		return (0);
 
 	header = tramp_get_header(addr);
@@ -1571,17 +1572,6 @@ dl_c18n_get_trampoline_target(const void *addr)
 }
 
 /*
- * XXX: This is for compatibility with libc in version 25.03.
- */
-ptraddr_t _rtld_tramp_reflect(const void *);
-
-ptraddr_t
-_rtld_tramp_reflect(const void *addr)
-{
-	return (dl_c18n_get_trampoline_target(addr));
-}
-
-/*
  * APIs
  */
 bool _rtld_c18n_is_enabled(void);
@@ -1589,7 +1579,7 @@ bool _rtld_c18n_is_enabled(void);
 bool
 _rtld_c18n_is_enabled(void)
 {
-	return (C18N_ENABLED);
+	return (ld_c18n_enabled);
 }
 
 static void *
@@ -1758,7 +1748,7 @@ void _rtld_thr_exit(long *);
 void
 _rtld_thread_start_init(void (*p)(struct pthread *))
 {
-	assert(!C18N_ENABLED ||
+	assert(!ld_c18n_enabled ||
 	    (cheri_perms_get(p) & CHERI_PERM_EXECUTIVE) != 0);
 	assert(thr_thread_start == NULL);
 	thr_thread_start = p;
@@ -1771,7 +1761,7 @@ _rtld_thread_start(struct pthread *curthread)
 	struct stk_table *table;
 	struct tcb_wrapper *wrap;
 
-	if (C18N_ENABLED) {
+	if (ld_c18n_enabled) {
 		/*
 		 * The thread pointer register contains the fake tcb upon
 		 * entering the new thread. Extract and install the actual tcb
@@ -1806,7 +1796,7 @@ _rtld_thr_exit(long *state)
 	struct stk_table_stk_info *data;
 	struct stk_table *table;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		goto out;
 
 	/*
@@ -1911,7 +1901,7 @@ static __siginfohandler_t *signal_dispatcher = sigdispatch;
 void
 _rtld_sighandler_init(__siginfohandler_t *handler)
 {
-	assert(!C18N_ENABLED ||
+	assert(!ld_c18n_enabled ||
 	    (cheri_perms_get(handler) & CHERI_PERM_EXECUTIVE) != 0);
 	assert(signal_dispatcher == sigdispatch);
 	signal_dispatcher = handler;
@@ -2191,7 +2181,7 @@ _rtld_sigaction(int sig, const struct sigaction *act, struct sigaction *oact)
 	sigset_t nset, oset;
 	int ret;
 
-	if (!C18N_ENABLED)
+	if (!ld_c18n_enabled)
 		return (__sys_sigaction(sig, act, oact));
 
 	/*

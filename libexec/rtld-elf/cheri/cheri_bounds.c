@@ -111,6 +111,9 @@ narrow_object_bounds(Obj_Entry *obj)
 		set_bounds_if_nonnull(plt->rel, plt->relsize);
 		set_bounds_if_nonnull(plt->rela, plt->relasize);
 	}
+#ifdef CHERI_LIB_C18N
+	set_bounds_if_nonnull(obj->c18nstrtab, obj->c18nstrsize);
+#endif
 	set_bounds_if_nonnull(obj->strtab, obj->strsize);
 	set_bounds_if_nonnull(obj->phdr, obj->phnum * sizeof(*obj->phdr));
 

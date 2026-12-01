@@ -540,6 +540,10 @@ obj_free(Obj_Entry *obj)
 	if (obj->path)
 		free(obj->path);
 #ifdef __CHERI__
+#ifdef CHERI_LIB_C18N
+	if (obj->comparts)
+		free(obj->comparts);
+#endif
 	if (obj->pcc_caps)
 		free(obj->pcc_caps);
 #endif

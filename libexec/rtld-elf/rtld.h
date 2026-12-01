@@ -44,6 +44,10 @@
 #include <cheri/cheric.h>
 #endif
 
+#ifdef CHERI_LIB_C18N
+extern bool ld_c18n_enabled;
+#endif
+
 #include "rtld_lock.h"
 #include "rtld_machdep.h"
 
@@ -59,9 +63,24 @@
 	(x_ > y_) ? x_ : y_;	\
     })
 
+#ifndef CHERI_LIB_C18N
+#define rtld_get_return_address()	__builtin_return_address(0)
+#else
+#define rtld_get_return_address() ({					\
+	void *__retaddr = __builtin_return_address(0);			\
+	if (ld_c18n_enabled) {						\
+		struct trusted_frame *__tf = get_trusted_stk();		\
+		if (c18n_is_tramp((uintptr_t)__retaddr, __tf))		\
+			__retaddr = __tf->state.pc;			\
+	}                                                               \
+	__retaddr;							\
+    })
+#endif
+
 #define NEW(type)	((type *) xmalloc(sizeof(type)))
 #define CNEW(type)	((type *) xcalloc(1, sizeof(type)))
 
+extern void *rtld_bind_fptr;
 extern void *tls_get_addr_common_fptr;
 #ifdef TLS_TGOT_COMPAT
 extern void *tls_get_addr_common_compat_fptr;
@@ -163,8 +182,22 @@ typedef struct Struct_Plt_Entry {
 	const Elf_Rela *rela;	/* PLT relocation entries with addend */
 	unsigned long relasize;	/* Size in bytes of PLT addend reloc info */
 	bool jmpslots_done : 1;	/* Already have relocated the jump slots */
+#ifdef CHERI_LIB_C18N
+	uint16_t compart_id;
+#endif
 	MD_PLT_ENTRY
 } Plt_Entry;
+
+#ifdef CHERI_LIB_C18N
+typedef struct Struct_Compart_Entry {
+	struct Struct_Obj_Entry *obj;
+
+	const char *name;
+	Elf_Addr start;
+	Elf_Addr end;
+	uint16_t compart_id;
+} Compart_Entry;
+#endif
 
 #define VER_INFO_HIDDEN	0x01
 
@@ -254,6 +287,12 @@ typedef struct Struct_Obj_Entry {
     const Elf_Rela *tgotrela;	/* TGOT relocation entries with addend */
     unsigned long tgotrelasize;	/* Size in bytes of TGOT added relocation info */
 #endif
+#ifdef CHERI_LIB_C18N
+	Compart_Entry *comparts;
+	unsigned long ncomparts;
+	const char *c18nstrtab;	/* Compartment string table */
+	unsigned long c18nstrsize; /* Size in bytes of compartment strtab */
+#endif
 #ifdef RTLD_HAS_CAPRELOCS
     caddr_t cap_relocs;		/* start of the __cap_relocs section */
     size_t cap_relocs_size;	/* size of the __cap_relocs section */
@@ -293,6 +332,12 @@ typedef struct Struct_Obj_Entry {
 					       know about. */
     Ver_Entry *vertab;		/* Versions required /defined by this object */
     int vernum;			/* Number of entries in vertab */
+
+#ifdef CHERI_LIB_C18N
+    const char *soname;
+    uint16_t default_compart_id;
+    const struct func_sig *sigtab;
+#endif
 
     uintptr_t init;		/* Initialization function to call */
     uintptr_t fini;		/* Termination function to call */
@@ -406,6 +451,7 @@ TAILQ_HEAD(obj_entry_q, Struct_Obj_Entry);
 				   initialization during the image start. */
 #define	RTLD_LO_IGNSTLS 0x40	/* Do not allocate static TLS */
 #define	RTLD_LO_DEEPBIND 0x80	/* Force symbolic for this object */
+#define	RTLD_LO_DLOPEN_TOP 0x100 /* Explicitly named by dlopen. */
 
 /*
  * Symbol cache entry used during relocation to avoid multiple lookups
@@ -494,6 +540,10 @@ enum {
 	LD_STATIC_TGOT_EXTRA,
 #endif
 	LD_NO_DL_ITERATE_PHDR_AFTER_FORK,
+#ifdef CHERI_LIB_C18N
+	LD_C18N_DISABLE,
+	LD_C18N_ENABLE,
+#endif
 };
 
 static inline const char*
@@ -544,6 +594,29 @@ void narrow_object_bounds(Obj_Entry *obj);
 #ifdef __CHERI__
 /* Requires Obj_Entry and get_datasegment_cap */
 #include "rtld_cheri_machdep.h"
+#endif
+
+#ifndef make_rtld_function_pointer
+#  ifdef CHERI_LIB_C18N
+#define make_rtld_function_pointer(target_func)				\
+	tramp_intern(NULL, RTLD_COMPART_ID, &(struct tramp_data) {	\
+	    .target = &target_func,					\
+	    .defobj = &obj_rtld,					\
+	    .sig = (struct func_sig) {					\
+		.valid = true,						\
+		.reg_args = 0, .mem_args = false,			\
+		.ret_args = NONE					\
+	    }								\
+	})
+#  else
+#define make_rtld_function_pointer(target_func)	(&target_func)
+#  endif
+#endif /* make_rtld_function_pointer */
+
+#ifdef __CHERI__
+#define make_data_pointer(def, defobj) make_data_cap(def, defobj)
+#else
+#define make_data_pointer(def, defobj) (defobj->relocbase + def->st_value)
 #endif
 
 void dump_relocations(Obj_Entry *);

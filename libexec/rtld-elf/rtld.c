@@ -52,6 +52,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,9 @@
 #include "rtld_printf.h"
 #include "rtld_tls.h"
 #include "rtld_utrace.h"
+#ifdef CHERI_LIB_C18N
+#include "rtld_c18n.h"
+#endif
 
 /* Types. */
 typedef const void *func_ptr_type;
@@ -226,6 +230,9 @@ static void rtld_fill_dl_phdr_info(const Obj_Entry *obj,
 static uint32_t gnu_hash(const char *);
 static bool matched_symbol(SymLook *, const Obj_Entry *, Sym_Match_Result *,
     const unsigned long);
+#ifdef CHERI_LIB_C18N
+static bool c18n_add_obj(Obj_Entry *, int);
+#endif
 
 struct ld_env_var_desc;
 static void rtld_set_var_bind_not(struct ld_env_var_desc *lvd);
@@ -339,6 +346,7 @@ static int stack_prot = PROT_READ | PROT_WRITE
     ;
 static int max_stack_flags;
 
+void *rtld_bind_fptr = &_rtld_bind;
 void *tls_get_addr_common_fptr = &tls_get_addr_common;
 #ifdef TLS_TGOT_COMPAT
 void *tls_get_addr_common_compat_fptr = &tls_get_addr_common_compat;
@@ -469,7 +477,12 @@ static struct ld_env_var_desc ld_env_vars[] = {
 	LD_ENV_DESC(STATIC_TGOT_EXTRA, false),
 #endif
 	LD_ENV_DESC(NO_DL_ITERATE_PHDR_AFTER_FORK, false),
+#ifdef CHERI_LIB_C18N
+	LD_ENV_DESC(C18N_DISABLE, true),
+	LD_ENV_DESC(C18N_ENABLE, true),
+#endif
 };
+
 
 const char *
 ld_get_env_var(int idx)
@@ -866,6 +879,19 @@ _rtld(Elf_Addr *sp, func_ptr_type *exit_proc, Obj_Entry **objp)
 			ld_static_tgot_extra = sz;
 	}
 #endif
+#ifdef CHERI_LIB_C18N
+	ld_c18n_disable_env = ld_get_env_var(LD_C18N_DISABLE);
+	ld_c18n_enable_env = ld_get_env_var(LD_C18N_ENABLE);
+
+	/*
+	 * DISABLE takes precedence over ENABLE.
+	 */
+	if (ld_c18n_disable_env != NULL)
+		ld_c18n_enabled = false;
+	else if (ld_c18n_enable_env != NULL)
+		ld_c18n_enabled = true;
+#endif
+
 	rtld_recalc_dangerous_ld_env();
 	ld_tracing = ld_get_env_var(LD_TRACE_LOADED_OBJECTS);
 	ld_utrace = ld_get_env_var(LD_UTRACE);
@@ -956,6 +982,18 @@ _rtld(Elf_Addr *sp, func_ptr_type *exit_proc, Obj_Entry **objp)
 	LD_UTRACE(UTRACE_LOAD_OBJECT, &obj_rtld, obj_rtld.mapbase,
 	    obj_rtld.mapsize, 0, obj_rtld.path);
 
+#ifdef CHERI_LIB_C18N
+	if (ld_c18n_enabled) {
+		c18n_init(&obj_rtld, aux_info);
+
+		/*
+		 * Manually register the main object after the policy is loaded.
+		 */
+		if (!c18n_add_obj(obj_main, 0))
+			rtld_die();
+	}
+#endif
+
 	/* Link the main program into the list of objects. */
 	TAILQ_INSERT_HEAD(&obj_list, obj_main, next);
 	obj_count++;
@@ -1020,6 +1058,11 @@ _rtld(Elf_Addr *sp, func_ptr_type *exit_proc, Obj_Entry **objp)
 		dump_relocations(obj_main);
 		exit(0);
 	}
+
+#ifdef CHERI_LIB_C18N
+	if (ld_c18n_enabled)
+		c18n_init2(&obj_rtld);
+#endif
 
 	/*
 	 * Processing tls relocations requires having the tls offsets
@@ -1160,9 +1203,26 @@ _rtld(Elf_Addr *sp, func_ptr_type *exit_proc, Obj_Entry **objp)
 	    obj_main->entry);
 
 	/* Return the exit procedure and the program entry point. */
+	if (rtld_exit_ptr == NULL)
+		rtld_exit_ptr = make_rtld_function_pointer(rtld_exit);
 	*exit_proc = (const void *)rtld_exit_ptr;
 	*objp = obj_main;
+
+#ifdef CHERI_LIB_C18N
+	return (tramp_intern(NULL, RTLD_COMPART_ID,
+	    &(struct tramp_data) {
+		.target = __DECONST(void *, cheri_sentry_create(obj_main->entry)),
+		.defobj = obj_main,
+		.sig = (struct func_sig) {
+		    .valid = true,
+		    .reg_args = 3,
+		    .mem_args = false,
+		    .ret_args = NONE
+		}
+	    }));
+#else
 	return (obj_main->entry);
+#endif
 }
 
 /*
@@ -1238,6 +1298,20 @@ rtld_resolve_ifunc(const Obj_Entry *obj, const Elf_Sym *def)
 	uintptr_t target;
 
 	ptr = (void *)make_function_pointer(def, obj);
+#ifdef CHERI_LIB_C18N
+	ptr = tramp_intern(NULL, RTLD_COMPART_ID,
+	    &(struct tramp_data) {
+		.target = ptr,
+		.defobj = obj,
+		.def = def,
+		.sig = (struct func_sig) {
+		    .valid = true,
+		    .reg_args = 8,
+		    .mem_args = false,
+		    .ret_args = ONE
+		}
+	    });
+#endif
 	target = call_ifunc_resolver(ptr);
 	return ((void *)target);
 }
@@ -1252,6 +1326,11 @@ _rtld_bind(Plt_Entry *plt, Elf_Size reloff)
 	uintptr_t *where;
 	uintptr_t target;
 	RtldLockState lockstate;
+
+#ifdef CHERI_LIB_C18N
+	if (ld_c18n_enabled)
+		plt = cheri_unseal(plt, sealer_pltgot);
+#endif
 
 	obj = plt->obj;
 	lockstate_init(&lockstate);
@@ -1279,6 +1358,14 @@ relock:
 		target = (uintptr_t)rtld_resolve_ifunc(defobj, def);
 	} else {
 		target = (uintptr_t)make_function_pointer(def, defobj);
+#ifdef CHERI_LIB_C18N
+		target = (uintptr_t)tramp_intern(plt, plt->compart_id,
+		    &(struct tramp_data) {
+			.target = (void *)target,
+			.defobj = defobj,
+			.def = def,
+		    });
+#endif
 	}
 
 	dbg("\"%s\" in \"%s\" ==> %p in \"%s\"", defobj->strtab + def->st_name,
@@ -1636,6 +1723,17 @@ digest_dynamic1(Obj_Entry *obj, int early, const Elf_Dyn **dyn_rpath,
 			return (false);
 #endif
 
+#ifdef CHERI_LIB_C18N
+		case DT_C18N_STRTAB:
+			obj->c18nstrtab = (const char *)(obj->relocbase +
+			    dynp->d_un.d_ptr);
+			break;
+
+		case DT_C18N_STRTABSZ:
+			obj->c18nstrsize = dynp->d_un.d_val;
+			break;
+#endif
+
 		case DT_STRTAB:
 			obj->strtab = (const char *)(obj->relocbase +
 			    dynp->d_un.d_ptr);
@@ -1985,8 +2083,12 @@ digest_dynamic2(Obj_Entry *obj, const Elf_Dyn *dyn_rpath,
 		obj->rpath = (const char *)obj->strtab + dyn_rpath->d_un.d_val;
 		obj->rpath = origin_subst(obj, obj->rpath);
 	}
-	if (dyn_soname != NULL)
+	if (dyn_soname != NULL) {
+#ifdef CHERI_LIB_C18N
+		obj->soname = obj->strtab + dyn_soname->d_un.d_val;
+#endif
 		object_add_name(obj, obj->strtab + dyn_soname->d_un.d_val);
+	}
 #ifdef __CHERI__
 	narrow_object_bounds(obj);
 #endif
@@ -3356,6 +3458,10 @@ do_load_object(int fd, const char *name, char *path, struct stat *sbp,
 	obj->path = path;
 	if (!digest_dynamic(obj, 0))
 		goto errp;
+#ifdef CHERI_LIB_C18N
+	if (!c18n_add_obj(obj, flags))
+		goto errp;
+#endif
 	dbg("%s valid_hash_sysv %d valid_hash_gnu %d dynsymcount %d", obj->path,
 	    obj->valid_hash_sysv, obj->valid_hash_gnu, obj->dynsymcount);
 	if (obj->z_pie && (flags & RTLD_LO_TRACE) == 0) {
@@ -3474,6 +3580,15 @@ Obj_Entry *
 obj_from_addr(const void *addr)
 {
 	Obj_Entry *obj;
+#ifdef CHERI_LIB_C18N
+	struct tramp_header *header;
+
+	if (ld_c18n_enabled) {
+		header = tramp_get_header(addr);
+		if (header != NULL)
+			return (__DECONST(Obj_Entry *, header->defobj));
+	}
+#endif
 
 	TAILQ_FOREACH(obj, &obj_list, next) {
 		if (obj->marker)
@@ -3646,8 +3761,9 @@ objlist_call_init(Objlist *list, RtldLockState *lockstate)
 		}
 		lock_release(rtld_bind_lock, lockstate);
 		if (reg != NULL) {
-			reg(rtld_exit);
-			rtld_exit_ptr = rtld_nop_exit;
+			reg(make_rtld_function_pointer(rtld_exit));
+			rtld_exit_ptr =
+			    make_rtld_function_pointer(rtld_nop_exit);
 		}
 
 		/*
@@ -4337,7 +4453,7 @@ rtld_dlopen(const char *name, int fd, int mode)
 		    *get_program_var_addr("environ", &lockstate));
 		lock_release(rtld_bind_lock, &lockstate);
 	}
-	lo_flags = RTLD_LO_DLOPEN;
+	lo_flags = RTLD_LO_DLOPEN | RTLD_LO_DLOPEN_TOP;
 	if (mode & RTLD_NODELETE)
 		lo_flags |= RTLD_LO_NODELETE;
 	if (mode & RTLD_NOLOAD)
@@ -4529,7 +4645,7 @@ do_dlsym(void *handle, const char *name, void *retaddr, const Ver_Entry *ve,
     int flags)
 {
 	DoneList donelist;
-	const Obj_Entry *obj, *defobj;
+	const Obj_Entry *obj, *defobj, *retobj;
 	const Elf_Sym *def;
 	SymLook req;
 	RtldLockState lockstate;
@@ -4550,9 +4666,10 @@ do_dlsym(void *handle, const char *name, void *retaddr, const Ver_Entry *ve,
 		lock_upgrade(rtld_bind_lock, &lockstate);
 		donelist_free_abandoned(&lockstate);
 	}
+	retobj = obj_from_addr(retaddr);
 	if (handle == NULL || handle == RTLD_NEXT || handle == RTLD_DEFAULT ||
 	    handle == RTLD_SELF) {
-		if ((obj = obj_from_addr(retaddr)) == NULL) {
+		if ((obj = retobj) == NULL) {
 			_rtld_error("Cannot determine caller's shared object");
 			lock_release(rtld_bind_lock, &lockstate);
 			LD_UTRACE(UTRACE_DLSYM_STOP, handle, NULL, 0, 0, name);
@@ -4660,9 +4777,27 @@ do_dlsym(void *handle, const char *name, void *retaddr, const Ver_Entry *ve,
 		 * of the symbol. this is simply the relocated value of the
 		 * symbol.
 		 */
-		if (ELF_ST_TYPE(def->st_info) == STT_FUNC)
+		if (ELF_ST_TYPE(def->st_info) == STT_FUNC) {
 			sym = make_function_pointer(def, defobj);
-		else if (ELF_ST_TYPE(def->st_info) == STT_GNU_IFUNC)
+#ifdef CHERI_LIB_C18N
+			/*
+			 * XXX Dapeng: Need to handle tail-calls causing the
+			 * caller to be mis-identified.
+			 */
+			if (retobj == NULL) {
+				rtld_fdprintf(STDERR_FILENO,
+				    "c18n: obj_from_addr(%#p) = NULL\n", retaddr);
+				rtld_die();
+			}
+			sym = tramp_intern(NULL,
+			    compart_id_for_address(retobj, (Elf_Addr)retaddr),
+			    &(struct tramp_data) {
+				.target = sym,
+				.defobj = defobj,
+				.def = def
+			    });
+#endif
+		} else if (ELF_ST_TYPE(def->st_info) == STT_GNU_IFUNC)
 			sym = rtld_resolve_ifunc(defobj, def);
 		else if (ELF_ST_TYPE(def->st_info) == STT_TLS) {
 			sym = (char *)_rtld_tls_get_block(defobj->tlsindex) +
@@ -4686,7 +4821,7 @@ do_dlsym(void *handle, const char *name, void *retaddr, const Ver_Entry *ve,
 void *
 dlsym(void *handle, const char *name)
 {
-	return (do_dlsym(handle, name, __builtin_return_address(0), NULL,
+	return (do_dlsym(handle, name, rtld_get_return_address(), NULL,
 	    SYMLOOK_DLSYM));
 }
 
@@ -4698,7 +4833,7 @@ dlfunc(void *handle, const char *name)
 		dlfunc_t f;
 	} rv;
 
-	rv.d = do_dlsym(handle, name, __builtin_return_address(0), NULL,
+	rv.d = do_dlsym(handle, name, rtld_get_return_address(), NULL,
 	    SYMLOOK_DLSYM);
 	return (rv.f);
 }
@@ -4712,7 +4847,7 @@ dlvsym(void *handle, const char *name, const char *version)
 	ventry.file = NULL;
 	ventry.hash = elf_hash(version);
 	ventry.flags = 0;
-	return (do_dlsym(handle, name, __builtin_return_address(0), &ventry,
+	return (do_dlsym(handle, name, rtld_get_return_address(), &ventry,
 	    SYMLOOK_DLSYM));
 }
 
@@ -4740,13 +4875,28 @@ dladdr(const void *addr, Dl_info *info)
 {
 	const Obj_Entry *obj;
 	const Elf_Sym *def;
+#ifdef CHERI_LIB_C18N
+	struct tramp_header *header;
+#endif
 	void *symbol_addr;
 	unsigned long symoffset;
 	RtldLockState lockstate;
 
 	lockstate_init(&lockstate);
 	rlock_acquire(rtld_bind_lock, &lockstate);
-	obj = obj_from_addr(addr);
+#ifdef CHERI_LIB_C18N
+	if (ld_c18n_enabled && (header = tramp_get_header(addr)) != NULL) {
+		/*
+		 * addr is a trampoline.  Use the object that defines the
+		 * wrapped function and look up its symbols by the real
+		 * function address rather than the trampoline address.
+		 */
+		obj = __DECONST(Obj_Entry *, header->defobj);
+		addr = atomic_load_explicit(&header->target,
+		    memory_order_relaxed);
+	} else
+#endif
+		obj = obj_from_addr(addr);
 	if (obj == NULL) {
 		_rtld_error("No shared object contains address");
 		lock_release(rtld_bind_lock, &lockstate);
@@ -4813,7 +4963,7 @@ dlinfo(void *handle, int request, void *p)
 	if (handle == NULL || handle == RTLD_SELF) {
 		void *retaddr;
 
-		retaddr = __builtin_return_address(0); /* __GNUC__ only */
+		retaddr = rtld_get_return_address();
 		if ((obj = obj_from_addr(retaddr)) == NULL)
 			_rtld_error("Cannot determine caller's shared object");
 	} else
@@ -5218,15 +5368,23 @@ get_program_var_addr(const char *name, RtldLockState *lockstate)
 	res = NULL;
 	if (symlook_global(&req, &donelist) != 0)
 		goto out;
-	if (ELF_ST_TYPE(req.sym_out->st_info) == STT_FUNC)
+	if (ELF_ST_TYPE(req.sym_out->st_info) == STT_FUNC) {
 		res = (const void **)make_function_pointer(req.sym_out,
 		    req.defobj_out);
-	else if (ELF_ST_TYPE(req.sym_out->st_info) == STT_GNU_IFUNC)
+#ifdef CHERI_LIB_C18N
+		res = tramp_intern(NULL, RTLD_COMPART_ID,
+		    &(struct tramp_data) {
+			.target = res,
+			.defobj = req.defobj_out,
+			.def = req.sym_out
+		    });
+#endif
+	} else if (ELF_ST_TYPE(req.sym_out->st_info) == STT_GNU_IFUNC)
 		res = (const void **)rtld_resolve_ifunc(req.defobj_out,
 		    req.sym_out);
 	else
-		res = (const void **)(req.defobj_out->relocbase +
-		    req.sym_out->st_value);
+		res = (const void **)make_data_pointer(req.sym_out,
+		    req.defobj_out);
 out:
 	donelist_free(&donelist);
 	return (res);
@@ -6985,6 +7143,17 @@ _rtld_allocate_tls(void *oldtcb, size_t tcbsize, size_t tcbalign)
 	wlock_acquire(rtld_bind_lock, &lockstate);
 	ret = allocate_tls(globallist_curr(TAILQ_FIRST(&obj_list)), oldtcb,
 	    tcbsize, tcbalign, &lockstate);
+#ifdef CHERI_LIB_C18N
+	/*
+	 * Create a fake wrapper TCB containing pointers to the real TCB and
+	 * stack lookup table. This is passed to the new thread as its initial
+	 * TCB. Once the thread starts executing in _rtld_thread_start, it will
+	 * set the thread's TCB to the real TCB after installing the stack
+	 * lookup table.
+	 */
+	if (ld_c18n_enabled)
+		ret = c18n_allocate_tcb(ret);
+#endif
 	lock_release(rtld_bind_lock, &lockstate);
 	return (ret);
 }
@@ -6996,9 +7165,160 @@ _rtld_free_tls(void *tcb, size_t tcbsize, size_t tcbalign)
 
 	lockstate_init(&lockstate);
 	wlock_acquire(rtld_bind_lock, &lockstate);
+#ifdef CHERI_LIB_C18N
+	if (ld_c18n_enabled)
+		c18n_free_tcb();
+#endif
 	free_tls(tcb, tcbsize, tcbalign);
 	lock_release(rtld_bind_lock, &lockstate);
 }
+
+#ifdef CHERI_LIB_C18N
+static bool
+validate_c18nstrtab(const Obj_Entry *obj)
+{
+	const Elf_Phdr *ph;
+
+	if (obj->c18nstrtab != NULL) {
+		if (obj->c18nstrsize == 0)
+			return (false);
+		if (obj->c18nstrtab[obj->c18nstrsize - 1] != '\0')
+			return (false);
+	}
+
+	for (ph = obj->phdr; ph < obj->phdr + obj->phnum; ph++) {
+		switch (ph->p_type) {
+		case PT_C18N_NAME:
+			if (obj->c18nstrtab == NULL ||
+			    ph->p_paddr >= obj->c18nstrsize)
+				return (false);
+			break;
+		}
+	}
+	return (true);
+}
+
+static void
+c18n_setup_compartments(Obj_Entry *obj, const char *name, int flags)
+{
+	Compart_Entry *compart;
+	const Elf_Phdr *ph;
+	char *compart_name;
+	size_t len;
+
+	assert(obj->default_compart_id == 0);
+	obj->default_compart_id = compart_id_allocate(name, flags);
+
+	for (ph = obj->phdr; ph < obj->phdr + obj->phnum; ph++) {
+		switch (ph->p_type) {
+		case PT_C18N_NAME:
+			obj->ncomparts++;
+			break;
+		}
+	}
+
+	if (obj->ncomparts == 0)
+		return;
+
+	obj->comparts = xcalloc(obj->ncomparts, sizeof(*obj->comparts));
+	compart = obj->comparts;
+	for (ph = obj->phdr; ph < obj->phdr + obj->phnum; ph++) {
+		switch (ph->p_type) {
+		case PT_C18N_NAME:
+			compart->obj = obj;
+			compart->name = obj->c18nstrtab + ph->p_paddr;
+			compart->start = (ptraddr_t)obj->relocbase +
+			    ph->p_vaddr;
+			compart->end = compart->start + ph->p_memsz;
+
+			len = strlen(name) + 1 + strlen(compart->name) + 1;
+			compart_name = malloc(len);
+			rtld_snprintf(compart_name, len, "%s:%s", name,
+			    compart->name);
+			compart->compart_id =
+			    compart_id_allocate(compart_name, flags);
+			free(compart_name);
+			compart++;
+			break;
+		}
+	}
+}
+
+compart_id_t
+compart_id_for_address(const Obj_Entry *obj, Elf_Addr addr)
+{
+	assert(cheri_is_address_inbounds(obj->relocbase, addr));
+
+	for (unsigned long i = 0; i < obj->ncomparts; i++) {
+		if (addr >= obj->comparts[i].start &&
+		    addr < obj->comparts[i].end)
+			return (obj->comparts[i].compart_id);
+	}
+	return (obj->default_compart_id);
+}
+
+static void
+c18n_assign_plt_compartments(Obj_Entry *obj)
+{
+	for (unsigned long i = 0; i < obj->nplts; i++) {
+		obj->plts[i].compart_id = compart_id_for_address(obj,
+		    (ptraddr_t)obj->plts[i].pltgot);
+	}
+}
+
+static const void *
+c18n_clear_pcc_perms(const char *name, const void *pcc)
+{
+	pcc = cheri_perms_clear(pcc, CHERI_PERM_EXECUTIVE);
+#ifdef CHERI_PERM_SYSCALL
+	if (strcmp("libsys.so.7", name) != 0)
+		pcc = cheri_perms_clear(pcc, CHERI_PERM_SYSCALL);
+#else
+	(void)name;
+#endif
+	return (pcc);
+}
+
+static bool
+c18n_add_obj(Obj_Entry *obj, int flags)
+{
+	const char *name;
+
+	if (!ld_c18n_enabled)
+		return (true);
+
+	if (!validate_c18nstrtab(obj))
+		return (false);
+
+	/*
+	 * Prefer DT_SONAME as the compartment base name if present. Otherwise,
+	 * try to find another name. Fail if the object cannot be named.
+	 */
+	if (obj->soname != NULL)
+		name = obj->soname;
+	else if (!STAILQ_EMPTY(&obj->names))
+		name = STAILQ_FIRST(&obj->names)->name;
+	else if (obj->path != NULL) {
+		name = strrchr(obj->path, '/');
+		if (name == NULL || name[1] == '\0')
+			name = obj->path;
+	} else {
+		_rtld_error("Shared object at %#p cannot be named",
+		    obj->mapbase);
+		return (false);
+	}
+
+	/* Reduce the permission of each compartment's pcc. */
+	obj->entry = c18n_clear_pcc_perms(name, obj->entry);
+	obj->text_rodata_cap = c18n_clear_pcc_perms(name, obj->text_rodata_cap);
+	for (unsigned long i = 0; i < obj->npcc_caps; ++i)
+		obj->pcc_caps[i] = c18n_clear_pcc_perms(name, obj->pcc_caps[i]);
+
+	c18n_setup_compartments(obj, name, flags);
+	c18n_assign_plt_compartments(obj);
+	return (true);
+}
+#endif
 
 static void
 object_add_name(Obj_Entry *obj, const char *name)
@@ -7889,6 +8209,9 @@ rtld_recalc_dangerous_ld_env(void)
 #endif
 #ifdef TLS_TGOT
 	    || ld_get_env_var(LD_STATIC_TGOT_EXTRA) != NULL
+#endif
+#ifdef CHERI_LIB_C18N
+	    || ld_c18n_disable_env != NULL || ld_c18n_enable_env != NULL
 #endif
 	    ;
 }

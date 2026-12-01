@@ -53,6 +53,9 @@
 #include "rtld.h"
 #include "rtld_machdep.h"
 #include "rtld_libc.h"
+#ifdef CHERI_LIB_C18N
+#include "rtld_c18n.h"
+#endif
 
 void _rtld_thread_init(struct RtldLockInfo *) __exported;
 void _rtld_atfork_pre(int *) __exported;
@@ -231,7 +234,11 @@ thread_mask_clear(int mask)
 	lockinfo.thread_clr_flag(mask);
 }
 
+#ifdef CHERI_LIB_C18N
+#define	RTLD_LOCK_CNT	4
+#else
 #define	RTLD_LOCK_CNT	3
+#endif
 static struct rtld_lock {
 	void	*handle;
 	int	 mask;
@@ -240,6 +247,9 @@ static struct rtld_lock {
 rtld_lock_t	rtld_bind_lock = &rtld_locks[0];
 rtld_lock_t	rtld_libc_lock = &rtld_locks[1];
 rtld_lock_t	rtld_phdr_lock = &rtld_locks[2];
+#ifdef CHERI_LIB_C18N
+rtld_lock_t	rtld_tramp_lock = &rtld_locks[3];
+#endif
 
 void
 lockstate_init(RtldLockState *lockstate)

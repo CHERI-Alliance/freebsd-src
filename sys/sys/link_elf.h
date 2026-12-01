@@ -74,6 +74,14 @@ struct r_debug {
 		RT_DELETE			/* removing a shared library */
 	}		r_state;
 	void		*r_ldbase;		/* Base address of rtld */
+#if defined(IN_RTLD) && defined(CHERI_LIB_C18N)
+	enum {
+		RCT_CONSISTENT,			/* vector is stable */
+		RCT_ADD,			/* adding a compartment */
+	}               r_comparts_state;
+	int             r_comparts_size;
+	void            *r_comparts;		/* struct compart [] */
+#endif
 };
 
 #define	R_DEBUG_VERSION		1
@@ -103,6 +111,20 @@ int _rtld_get_stack_prot(void);
 int _rtld_is_dlopened(void *);
 const char *rtld_get_var(const char *name);
 int rtld_set_var(const char *name, const char *val);
+
+#if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
+#ifdef _KERNEL
+#include <sys/stddef.h>
+#else
+#include <stddef.h>
+#endif
+#include <machine/c18n.h>
+void *dl_c18n_get_trusted_stack(uintptr_t);
+void dl_c18n_unwind_trusted_stack(void *, void *);
+int dl_c18n_is_trampoline(uintptr_t, void *);
+void *dl_c18n_pop_trusted_stack(struct dl_c18n_compart_state *, void *);
+uintptr_t dl_c18n_get_trampoline_target(const void *);
+#endif
 
 #ifdef __ARM_EABI__
 void * dl_unwind_find_exidx(const void *, int *);

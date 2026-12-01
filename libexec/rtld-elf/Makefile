@@ -50,6 +50,10 @@ RTLD_ARCH=	${MACHINE_CPUARCH}
 .endif
 CFLAGS+=	-I${RTLD_ELF_DIR}/${RTLD_ARCH} -I${RTLD_ELF_DIR}
 
+.ifdef CHERI_LIB_C18N
+CFLAGS+=-DCHERI_LIB_C18N
+.endif
+
 NO_WCAST_ALIGN=	yes
 INSTALLFLAGS=	-C -b
 PRECIOUSPROG=
@@ -71,6 +75,10 @@ LDFLAGS+=	-Wl,--version-script=${VERSION_MAP}
 
 .if exists(${RTLD_ELF_DIR}/${RTLD_ARCH}/Symbol.map)
 SYMBOL_MAPS+=	${RTLD_ELF_DIR}/${RTLD_ARCH}/Symbol.map
+.endif
+
+.ifdef CHERI_LIB_C18N
+SYMBOL_MAPS+=  ${RTLD_ELF_DIR}/Symbol-c18n.map
 .endif
 
 .sinclude "${RTLD_ELF_DIR}/${RTLD_ARCH}/Makefile.inc"
@@ -118,6 +126,15 @@ CFLAGS+=	-I${RTLD_ELF_DIR}/cheri
 .PATH: ${SRCTOP}/lib/libmalloc_simple
 SRCS+=		heap.c malloc.c
 SRCS:=		${SRCS:Nrtld_malloc.c}
+.endif
+
+.ifdef CHERI_LIB_C18N
+SRCS+= \
+	rtld_c18n.c \
+	rtld_c18n_mi.S \
+	rtld_c18n_machdep.c \
+	rtld_c18n_asm.S
+rtld_c18n_mi.o: rtld_c18n_policy.txt
 .endif
 
 .if ${.CURDIR} == ${RTLD_ELF_DIR}

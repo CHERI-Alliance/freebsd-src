@@ -35,6 +35,9 @@
 
 #include "debug.h"
 #include "rtld.h"
+#ifdef CHERI_LIB_C18N
+#include "rtld_c18n.h"
+#endif
 
 #ifdef RTLD_HAS_CAPRELOCS
 #include <cheri_init_globals.h>
@@ -114,6 +117,15 @@ process_r_cheri_capability(Obj_Entry *obj, Elf_Word r_symndx,
 			    symname(obj, r_symndx), obj->path);
 			return -1;
 		}
+#ifdef CHERI_LIB_C18N
+		symval = tramp_intern(NULL,
+		    compart_id_for_address(obj, (Elf_Addr)where),
+		    &(struct tramp_data) {
+			.target = __DECONST(void *, symval),
+			.defobj = defobj,
+			.def = def,
+		    });
+#endif
 	} else if (ELF_ST_TYPE(def->st_info) == STT_GNU_IFUNC) {
 		if (addend != 0) {
 			_rtld_error("%s: unsupported IFUNC addend: %s+%jd",
