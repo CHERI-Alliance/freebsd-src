@@ -1386,7 +1386,7 @@ struct freebsd64_getrandom_args {
 };
 struct freebsd64_getfhat_args {
 	char fd_l_[PADL_(int)]; int fd; char fd_r_[PADR_(int)];
-	char path_l_[PADL_(char *)]; char * path; char path_r_[PADR_(char *)];
+	char path_l_[PADL_(const char *)]; const char * path; char path_r_[PADR_(const char *)];
 	char fhp_l_[PADL_(struct fhandle *)]; struct fhandle * fhp; char fhp_r_[PADR_(struct fhandle *)];
 	char flags_l_[PADL_(int)]; int flags; char flags_r_[PADR_(int)];
 };
@@ -1535,6 +1535,13 @@ struct freebsd64_renameat2_args {
 	char newfd_l_[PADL_(int)]; int newfd; char newfd_r_[PADR_(int)];
 	char new_l_[PADL_(const char *)]; const char * new; char new_r_[PADR_(const char *)];
 	char flags_l_[PADL_(int)]; int flags; char flags_r_[PADR_(int)];
+};
+struct freebsd64_pdptrace_args {
+	char req_l_[PADL_(int)]; int req; char req_r_[PADR_(int)];
+	char pfd_l_[PADL_(int)]; int pfd; char pfd_r_[PADR_(int)];
+	char lwpid_l_[PADL_(int)]; int lwpid; char lwpid_r_[PADR_(int)];
+	char addr_l_[PADL_(void *)]; void * addr; char addr_r_[PADR_(void *)];
+	char data_l_[PADL_(int)]; int data; char data_r_[PADR_(int)];
 };
 int	freebsd64_read(struct thread *, struct freebsd64_read_args *);
 int	freebsd64_write(struct thread *, struct freebsd64_write_args *);
@@ -1844,6 +1851,7 @@ int	freebsd64_setgroups(struct thread *, struct freebsd64_setgroups_args *);
 int	freebsd64_pdrfork(struct thread *, struct freebsd64_pdrfork_args *);
 int	freebsd64_pdwait(struct thread *, struct freebsd64_pdwait_args *);
 int	freebsd64_renameat2(struct thread *, struct freebsd64_renameat2_args *);
+int	freebsd64_pdptrace(struct thread *, struct freebsd64_pdptrace_args *);
 
 #ifdef COMPAT_43
 
@@ -2089,6 +2097,12 @@ int	freebsd14_freebsd64_getgroups(struct thread *, struct freebsd14_freebsd64_ge
 int	freebsd14_freebsd64_setgroups(struct thread *, struct freebsd14_freebsd64_setgroups_args *);
 
 #endif /* COMPAT_FREEBSD14 */
+
+
+#ifdef COMPAT_FREEBSD15
+
+
+#endif /* COMPAT_FREEBSD15 */
 
 #define	FREEBSD64_SYS_AUE_freebsd64_read	AUE_READ
 #define	FREEBSD64_SYS_AUE_freebsd64_write	AUE_WRITE
@@ -2431,6 +2445,7 @@ int	freebsd14_freebsd64_setgroups(struct thread *, struct freebsd14_freebsd64_se
 #define	FREEBSD64_SYS_AUE_freebsd64_pdrfork	AUE_PDRFORK
 #define	FREEBSD64_SYS_AUE_freebsd64_pdwait	AUE_PDWAIT
 #define	FREEBSD64_SYS_AUE_freebsd64_renameat2	AUE_RENAMEAT
+#define	FREEBSD64_SYS_AUE_freebsd64_pdptrace	AUE_PDPTRACE
 
 #undef PAD_
 #undef PADL_

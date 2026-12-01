@@ -99,7 +99,7 @@ const char *freebsd64_syscallnames[] = {
 	"#91",			/* 91 = reserved for local use */
 	"freebsd64_fcntl",			/* 92 = freebsd64_fcntl */
 	"freebsd64_select",			/* 93 = freebsd64_select */
-	"#94",			/* 94 = reserved for local use */
+	"#94",			/* 94 = cheri_sealcap_alloc */
 	"fsync",			/* 95 = fsync */
 	"setpriority",			/* 96 = setpriority */
 	"socket",			/* 97 = socket */
@@ -608,4 +608,7 @@ const char *freebsd64_syscallnames[] = {
 	"freebsd64_pdrfork",			/* 600 = freebsd64_pdrfork */
 	"freebsd64_pdwait",			/* 601 = freebsd64_pdwait */
 	"freebsd64_renameat2",			/* 602 = freebsd64_renameat2 */
+	"pdopenpid",			/* 603 = pdopenpid */
+	"pddupfd",			/* 604 = pddupfd */
+	"freebsd64_pdptrace",			/* 605 = freebsd64_pdptrace */
 };

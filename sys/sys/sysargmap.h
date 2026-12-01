@@ -73,6 +73,7 @@ static int sysargmask[] = {
 	[SYS_dup2] = (0x0),
 	[SYS_fcntl] = (0x0 | 0x4),
 	[SYS_select] = (0x0 | 0x2 | 0x4 | 0x8 | 0x10),
+	[SYS_cheri_sealcap_alloc] = (0x0 | 0x1),
 	[SYS_fsync] = (0x0),
 	[SYS_setpriority] = (0x0),
 	[SYS_socket] = (0x0),
@@ -418,6 +419,9 @@ static int sysargmask[] = {
 	[SYS_pdrfork] = (0x0 | 0x1),
 	[SYS_pdwait] = (0x0 | 0x2 | 0x8 | 0x10),
 	[SYS_renameat2] = (0x0 | 0x2 | 0x8),
+	[SYS_pdopenpid] = (0x0),
+	[SYS_pddupfd] = (0x0),
+	[SYS_pdptrace] = (0x0 | 0x8),
 };
 
 #endif /* !_SYSARGMAP_H_ */

@@ -314,6 +314,9 @@ struct select_args {
 	char ex_l_[PADL_(fd_set *)]; fd_set * ex; char ex_r_[PADR_(fd_set *)];
 	char tv_l_[PADL_(struct timeval *)]; struct timeval * tv; char tv_r_[PADR_(struct timeval *)];
 };
+struct cheri_sealcap_alloc_args {
+	char sealcapp_l_[PADL_(uintptr_t *)]; uintptr_t * sealcapp; char sealcapp_r_[PADR_(uintptr_t *)];
+};
 struct fsync_args {
 	char fd_l_[PADL_(int)]; int fd; char fd_r_[PADR_(int)];
 };
@@ -2019,6 +2022,7 @@ int	sys_getdtablesize(struct thread *, struct getdtablesize_args *);
 int	sys_dup2(struct thread *, struct dup2_args *);
 int	sys_fcntl(struct thread *, struct fcntl_args *);
 int	sys_select(struct thread *, struct select_args *);
+int	sys_cheri_sealcap_alloc(struct thread *, struct cheri_sealcap_alloc_args *);
 int	sys_fsync(struct thread *, struct fsync_args *);
 int	sys_setpriority(struct thread *, struct setpriority_args *);
 int	sys_socket(struct thread *, struct socket_args *);
@@ -2967,6 +2971,7 @@ int	freebsd14_setgroups(struct thread *, struct freebsd14_setgroups_args *);
 #define	SYS_AUE_dup2	AUE_DUP2
 #define	SYS_AUE_fcntl	AUE_FCNTL
 #define	SYS_AUE_select	AUE_SELECT
+#define	SYS_AUE_cheri_sealcap_alloc	AUE_NULL
 #define	SYS_AUE_fsync	AUE_FSYNC
 #define	SYS_AUE_setpriority	AUE_SETPRIORITY
 #define	SYS_AUE_socket	AUE_SOCKET

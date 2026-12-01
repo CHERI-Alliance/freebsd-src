@@ -76,6 +76,7 @@ MIASM =  \
 	dup2.o \
 	fcntl.o \
 	select.o \
+	cheri_sealcap_alloc.o \
 	fsync.o \
 	setpriority.o \
 	socket.o \

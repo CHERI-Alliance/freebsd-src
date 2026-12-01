@@ -538,4 +538,7 @@
 #define	FREEBSD64_SYS_freebsd64_pdrfork	600
 #define	FREEBSD64_SYS_freebsd64_pdwait	601
 #define	FREEBSD64_SYS_freebsd64_renameat2	602
-#define	FREEBSD64_SYS_MAXSYSCALL	603
+#define	FREEBSD64_SYS_pdopenpid	603
+#define	FREEBSD64_SYS_pddupfd	604
+#define	FREEBSD64_SYS_freebsd64_pdptrace	605
+#define	FREEBSD64_SYS_MAXSYSCALL	606
