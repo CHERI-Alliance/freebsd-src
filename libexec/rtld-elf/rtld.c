@@ -1585,7 +1585,7 @@ count_plts(const Elf_Dyn *dynp)
 	unsigned long jmprel, pltrelsz, pltgot;
 
 	jmprel = pltrelsz = pltgot = 0;
-	for (;  dynp->d_tag != DT_NULL;  dynp++) {
+	for (; dynp->d_tag != DT_NULL; dynp++) {
 		switch (dynp->d_tag) {
 		case DT_JMPREL:
 			jmprel++;
