@@ -70,6 +70,13 @@ void *_cheri_capability_build_user_rwx_unchecked(uint32_t perms,
 	     addr, __func__, __LINE__, true)
 
 /*
+ * Global capabilities used to construct other capabilities.
+ */
+
+/* Root of all sealed userspace capabilities. */
+extern void *userspace_root_sealcap;
+
+/*
  * Omnipotent capability for restoring swapped capabilities.
  */
 extern void *swap_restore_cap;
