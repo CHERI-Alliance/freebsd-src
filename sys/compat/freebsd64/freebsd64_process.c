@@ -402,3 +402,9 @@ freebsd64_ptrace(struct thread *td, struct freebsd64_ptrace_args *uap)
 
 	return (error);
 }
+
+int
+freebsd64_pdptrace(struct thread *td, struct freebsd64_pdptrace_args *uap)
+{
+	return (ENOSYS);
+}
