@@ -48,7 +48,18 @@
 int __getosreldate(void);
 
 static int  create_stack(struct pthread_attr *pattr);
-static void thread_start(struct pthread *curthread);
+static void thread_start(struct pthread *curthread) __used;
+
+#ifdef CHERI_LIB_C18N
+#pragma weak _thread_start = thread_start
+
+/*
+ * This weak symbol will always be resolved at runtime.
+ */
+#pragma weak _rtld_thread_start
+void _rtld_thread_start(struct pthread *);
+#endif
+
 
 int __thr_new_flags = THR_C_RUNTIME;
 
@@ -136,6 +147,15 @@ _pthread_create(pthread_t * __restrict thread,
 	if (new_thread->attr.suspend == THR_CREATE_SUSPENDED) {
 		new_thread->flags = THR_FLAGS_NEED_SUSPEND;
 		create_suspended = 1;
+#ifdef CHERI_LIB_C18N
+	} else if (_rtld_c18n_is_enabled()) {
+		/*
+		 * c18n: Always block all signals when creating a new
+		 * thread to allow RTLD to set up the environment to
+		 * handle signals.
+		 */
+		create_suspended = 1;
+#endif
 	} else {
 		create_suspended = 0;
 	}
@@ -165,7 +185,11 @@ _pthread_create(pthread_t * __restrict thread,
 		locked = 1;
 	} else
 		locked = 0;
+#ifdef CHERI_LIB_C18N
+	param.start_func = (void (*)(void *)) _rtld_thread_start;
+#else
 	param.start_func = (void (*)(void *)) thread_start;
+#endif
 	param.arg = new_thread;
 	param.stack_base = new_thread->attr.stackaddr_attr;
 	param.stack_size = new_thread->attr.stacksize_attr;
@@ -264,8 +288,24 @@ static void
 thread_start(struct pthread *curthread)
 {
 	sigset_t set;
+	bool restore_sigmask;
 
-	if (curthread->attr.suspend == THR_CREATE_SUSPENDED)
+#ifdef CHERI_LIB_C18N
+	if (_rtld_c18n_is_enabled()) {
+		/*
+		* At this point, curthread->tcb contains a fake wrapper
+		* TCB created by RTLD when the thread was created. The
+		* real TCB has now been installed by RTLD upon thread
+		* start, and the struct member should be set to it.
+		*/
+		curthread->tcb = _tcb_get();
+		restore_sigmask = true;
+	} else
+#endif
+	restore_sigmask =
+	    curthread->attr.suspend == THR_CREATE_SUSPENDED;
+
+	if (restore_sigmask)
 		set = curthread->sigmask;
 	_thr_signal_block_setup(curthread);
 
@@ -280,7 +320,7 @@ thread_start(struct pthread *curthread)
 	if (curthread->force_exit)
 		_pthread_exit(PTHREAD_CANCELED);
 
-	if (curthread->attr.suspend == THR_CREATE_SUSPENDED) {
+	if (restore_sigmask) {
 #if 0
 		/* Done in THR_UNLOCK() */
 		_thr_ast(curthread);
