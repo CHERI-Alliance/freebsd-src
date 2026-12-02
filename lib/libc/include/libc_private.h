@@ -39,6 +39,7 @@
 #include <machine/tls.h>
 
 #include <libsys.h>
+#include <stdbool.h>
 #include "libsys_private.h"
 
 extern char **environ;
@@ -341,5 +342,11 @@ void __uexterr_set_ue(struct uexterror *ue, int error, int category,
 int __libc_uexterr_gettext(char *buf, size_t bufsz);
 void __libc_uexterr_set(int eerror, int category, const char *mmsg,
     uint64ptr_t pp1, uint64ptr_t pp2, int line);
+
+#ifdef CHERI_LIB_C18N
+bool	_rtld_c18n_is_enabled(void);
+void	_rtld_thr_exit(long *);
+int	_rtld_sigaction(int, const struct sigaction *, struct sigaction *);
+#endif
 
 #endif /* _LIBC_PRIVATE_H_ */

@@ -37,6 +37,15 @@ ENTRY(_setjmp)
 	ldr	x8, .Lmagic
 	mov	PTR(9), PTRN(sp)
 	stp	PTR(8), PTR(9), [PTR(0)], #(PTR_WIDTH * 2)
+#ifdef CHERI_LIB_C18N
+	/* Store the trusted stack pointer */
+	stp	c0, c30, [csp, #-0x20]!
+	mov	c0, c30
+	bl	dl_c18n_get_trusted_stack
+	ldp	c1, c30, [csp], #0x20
+	str	c0, [c1], #PTR_WIDTH
+	mov	c0, c1
+#endif
 
 	/* Store the general purpose registers and lr */
 	stp	PTR(19), PTR(20), [PTR(0)], #(PTR_WIDTH * 2)
@@ -69,9 +78,27 @@ ENTRY(_longjmp)
 	cmp	x8, x9
 	b.ne	botch
 
+#ifdef CHERI_LIB_C18N
+	/*
+	 * Preserve the arguments in callee-saved registers instead of pushing
+	 * them onto the stack because stack unwinding will switch the stack.
+	 */
+	mov	c19, c0
+	mov	c20, c1
+	/* Pass the target untrusted stack pointer and trusted stack pointer */
+	ldp	c0, c1, [c0]
+	bl	dl_c18n_unwind_trusted_stack
+	mov	c0, c19
+	mov	c1, c20
+#endif
+
 	/* Restore the stack pointer */
 	ldr	PTR(8), [PTR(0)], #(PTR_WIDTH)
 	mov	PTRN(sp), PTR(8)
+#ifdef CHERI_LIB_C18N
+	/* Skip the trusted stack pointer */
+	add	c0, c0, #PTR_WIDTH
+#endif
 
 	/* Restore the general purpose registers and lr */
 	ldp	PTR(19), PTR(20), [PTR(0)], #(PTR_WIDTH * 2)

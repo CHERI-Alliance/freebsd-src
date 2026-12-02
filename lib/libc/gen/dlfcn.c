@@ -393,4 +393,64 @@ rtld_set_var(const char *name __unused, const char *val __unused)
 	return (EINVAL);
 }
 
+#if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
+#pragma weak dl_c18n_get_trusted_stack
+void *
+dl_c18n_get_trusted_stack(uintptr_t pc __unused)
+{
+	return (NULL);
+}
+
+#pragma weak dl_c18n_unwind_trusted_stack
+void
+dl_c18n_unwind_trusted_stack(void *sp __unused, void *target __unused)
+{
+}
+
+#pragma weak dl_c18n_is_trampoline
+int
+dl_c18n_is_trampoline(uintptr_t pc __unused, void *tfs __unused)
+{
+	return (0);
+}
+
+#pragma weak dl_c18n_pop_trusted_stack
+void *
+dl_c18n_pop_trusted_stack(struct dl_c18n_compart_state *state __unused,
+    void *tfs __unused)
+{
+	return (NULL);
+}
+
+#pragma weak dl_c18n_get_trampoline_target
+uintptr_t
+dl_c18n_get_trampoline_target(const void *addr __unused)
+{
+	return (0);
+}
+#endif
+
+#ifdef CHERI_LIB_C18N
+#pragma weak _rtld_c18n_is_enabled
+bool
+_rtld_c18n_is_enabled(void)
+{
+	return (false);
+}
+
+#pragma weak _rtld_sigaction
+int
+_rtld_sigaction(int sig, const struct sigaction *act, struct sigaction *oact)
+{
+	return (__sys_sigaction(sig, act, oact));
+}
+
+#pragma weak _rtld_thr_exit
+void
+_rtld_thr_exit(long *state)
+{
+	return (__sys_thr_exit(state));
+}
+#endif
+
 #endif /* !defined(IN_LIBDL) || defined(PIC) */
