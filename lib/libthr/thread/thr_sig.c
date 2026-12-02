@@ -71,6 +71,23 @@ static void check_deferred_signal(struct pthread *);
 static void check_suspend(struct pthread *);
 static void check_cancel(struct pthread *curthread, ucontext_t *ucp);
 
+#ifdef CHERI_LIB_C18N
+#pragma weak _thr_sighandler = thr_sighandler
+
+/*
+ * These weak symbols will always be resolved at runtime.
+ */
+#pragma weak _rtld_sighandler
+void _rtld_sighandler(int, siginfo_t *, void *);
+
+#pragma weak _rtld_sigaction
+int _rtld_sigaction(int, const struct sigaction *, struct sigaction *);
+
+#pragma weak _rtld_siginvoke
+void _rtld_siginvoke(int, siginfo_t *, void *, const struct sigaction *);
+#endif
+
+
 int	_sigtimedwait(const sigset_t *set, siginfo_t *info,
 	const struct timespec * timeout);
 int	_sigwaitinfo(const sigset_t *set, siginfo_t *info);
@@ -298,6 +315,13 @@ handle_signal(struct sigaction *actp, int sig, siginfo_t *info, ucontext_t *ucp)
 	if (!cancel_async)
 		curthread->cancel_enable = 0;
 
+#ifdef CHERI_LIB_C18N
+	if (_rtld_c18n_is_enabled()) {
+		_rtld_siginvoke(sig, info, ucp, actp);
+		goto invoked;
+	}
+#endif
+
 	/* restore correct mask before calling user handler */
 	__sys_sigprocmask(SIG_SETMASK, &actp->sa_mask, NULL);
 
@@ -318,6 +342,9 @@ handle_signal(struct sigaction *actp, int sig, siginfo_t *info, ucontext_t *ucp)
 		    (struct sigcontext *)ucp, info->si_addr,
 		    (__sighandler_t *)sigfunc);
 	}
+#ifdef CHERI_LIB_C18N
+invoked:
+#endif
 	err = errno;
 
 	curthread->in_sigsuspend = in_sigsuspend;
@@ -417,7 +444,11 @@ check_deferred_signal(struct pthread *curthread)
 	/* remove signal */
 	curthread->deferred_siginfo.si_signo = 0;
 	handle_signal(&act, info.si_signo, &info, uc);
+#ifdef CHERI_LIB_C18N
+	setcontext(uc);
+#else
 	syscall(SYS_sigreturn, uc);
+#endif
 }
 
 static void
@@ -482,7 +513,11 @@ _thr_signal_init(int dlopened)
 		for (sig = 1; sig <= _SIG_MAXSIG; sig++) {
 			if (sig == SIGCANCEL)
 				continue;
+#ifdef CHERI_LIB_C18N
+			error = _rtld_sigaction(sig, NULL, &oact);
+#else
 			error = __sys_sigaction(sig, NULL, &oact);
+#endif
 			if (error == -1 || oact.sa_handler == SIG_DFL ||
 			    oact.sa_handler == SIG_IGN)
 				continue;
@@ -492,7 +527,14 @@ _thr_signal_init(int dlopened)
 			remove_thr_signals(&usa->sigact.sa_mask);
 			nact.sa_flags &= ~SA_NODEFER;
 			nact.sa_flags |= SA_SIGINFO;
-			nact.sa_sigaction = thr_sighandler;
+#ifdef CHERI_LIB_C18N
+			if (_rtld_c18n_is_enabled()) {
+				/* XXX: Ignore sigaltstack for now */
+				nact.sa_flags &= ~SA_ONSTACK;
+				nact.sa_sigaction = _rtld_sighandler;
+			} else
+#endif
+				nact.sa_sigaction = thr_sighandler;
 			nact.sa_mask = _thr_maskset;
 			(void)__sys_sigaction(sig, &nact, NULL);
 		}
@@ -622,7 +664,14 @@ __thr_sigaction(int sig, const struct sigaction *act, struct sigaction *oact)
 			remove_thr_signals(&usa->sigact.sa_mask);
 			newact.sa_flags &= ~SA_NODEFER;
 			newact.sa_flags |= SA_SIGINFO;
-			newact.sa_sigaction = thr_sighandler;
+#ifdef CHERI_LIB_C18N
+			if (_rtld_c18n_is_enabled()) {
+				/* XXX: Ignore sigaltstack for now */
+				newact.sa_flags &= ~SA_ONSTACK;
+				newact.sa_sigaction = _rtld_sighandler;
+			} else
+#endif
+				newact.sa_sigaction = thr_sighandler;
 			newact.sa_mask = _thr_maskset; /* mask all signals */
 		}
 		ret = __sys_sigaction(sig, &newact, &oldact);
