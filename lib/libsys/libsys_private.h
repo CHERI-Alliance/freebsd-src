@@ -37,6 +37,7 @@
 #include <sys/_sigset.h>
 
 #include <libsys.h>
+#include <stdbool.h>
 
 typedef void (*interpos_func_t)(void);
 interpos_func_t *__libsys_interposing_slot(int interposno);
@@ -107,6 +108,12 @@ enum {
 int	__getosreldate(void);
 
 int	__libsys_sigwait(const __sigset_t *, int *) __hidden;
+
+#ifdef CHERI_LIB_C18N
+bool	_rtld_c18n_is_enabled(void);
+int     _rtld_sigaction(int, const struct sigaction *, struct sigaction *);
+void	_rtld_thr_exit(long *);
+#endif
 
 int	_elf_aux_info(int aux, void *buf, int buflen);
 

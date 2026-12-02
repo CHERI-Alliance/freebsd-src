@@ -25,6 +25,12 @@ MK_SSP=		no
 
 INCS=	libsys.h _libsys.h
 
+.if ${MACHINE_ABI:Mpurecap} && ${MACHINE_CPUARCH} == "aarch64"
+SHARED_CFLAGS+=-DCHERI_LIB_C18N
+CHERI_LIB_C18N=yes
+SRCS+=	c18n.c
+.endif
+
 CFLAGS+=-DLIBSYS
 
 CFLAGS+=-I${LIBSYS_SRCTOP} -I${LIBC_SRCTOP}/include

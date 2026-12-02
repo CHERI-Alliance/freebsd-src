@@ -100,6 +100,18 @@ INTERPOSED = \
 	write \
 	writev
 
+.ifdef CHERI_LIB_C18N
+# Pseudo implementations of system calls with special behavior under c18n
+C18N_WRAPPED=	\
+	mmap \
+	rfork \
+	thr_exit \
+	vfork
+
+SRCS+=		${C18N_WRAPPED:S/$/_c18n.c/}
+PSEUDO+=	${C18N_WRAPPED}
+.endif
+
 .if ${MACHINE_ABI:Mpurecap}
 # Unlike traditional ABIs, CHERI pure-capability ABIs pass all variadic
 # arguments in a single, bounded array, rather than in registers (with

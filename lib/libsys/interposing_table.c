@@ -56,7 +56,11 @@ static interpos_func_t __libsys_interposing[INTERPOS_MAX] = {
 	SLOT(sendmsg, __sys_sendmsg),
 	SLOT(sendto, __sys_sendto),
 	SLOT(setcontext, __sys_setcontext),
+#ifdef CHERI_LIB_C18N
+	SLOT(sigaction, _rtld_sigaction),
+#else
 	SLOT(sigaction, __sys_sigaction),
+#endif
 	SLOT(sigprocmask, __sys_sigprocmask),
 	SLOT(sigsuspend, __sys_sigsuspend),
 	SLOT(sigwait, __libsys_sigwait),
