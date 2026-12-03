@@ -51,6 +51,7 @@ int	__sys_fcntl(int, int, intptr_t);
 int	__sys_fstat(int fd, struct stat *);
 int	__sys_fstatat(int, const char *, struct stat *, int);
 int	__sys___getcwd(char *, size_t);
+void	*__sys_mmap(void *, size_t, int, int, int, off_t);
 int	__sys_open(const char *, int, int);
 int	__sys_openat(int, const char *, int, int);
 int	__sys_sigaction(int, const struct sigaction *, struct sigaction *);
@@ -77,6 +78,8 @@ int __getosreldate(void);
 #define exit(status)	__sys__exit(status)
 #define _exit(status)	__sys__exit(status)
 #define _fstat(fd, sb)	__sys_fstat(fd, sb)
+#define mmap(addr, len, prot, flags, fd, pos) \
+	__sys_mmap((addr), (len), (prot),(flags), (fd), (pos))
 #define pread(fd, buf, nbytes, offset)	__sys_pread(fd, buf, nbytes, offset)
 #define read(fd, buf, nbytes)	__sys_read(fd, buf, nbytes)
 #define sigprocmask(how, set, oset)	__sys_sigprocmask(how, set, oset)

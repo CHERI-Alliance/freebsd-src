@@ -36,6 +36,7 @@
 #include <unistd.h>
 
 #include "debug.h"
+#include "rtld_libc.h"
 #include "rtld.h"
 
 static Elf_Ehdr *get_elf_header(int, const char *, const struct stat *,
