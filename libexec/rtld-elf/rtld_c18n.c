@@ -1646,17 +1646,23 @@ c18n_init2(Obj_Entry *obj_rtld)
 	 * Allocate otypes for RTLD use
 	 */
 	if (sysctlbyname("security.cheri.sealcap", &sealer,
-	    &(size_t) { sizeof(sealer) }, NULL, 0) < 0)
-		rtld_fatal("sysctlbyname failed");
+	    &(size_t) { sizeof(sealer) }, NULL, 0) == 0) {
+		sealer_pltgot = cheri_bounds_set_exact(sealer, 1);
+		sealer += 1;
 
-	sealer_pltgot = cheri_bounds_set_exact(sealer, 1);
-	sealer += 1;
+		sealer_tcb = cheri_bounds_set_exact(sealer, 1);
+		sealer += 1;
 
-	sealer_tcb = cheri_bounds_set_exact(sealer, 1);
-	sealer += 1;
-
-	sealer_trusted_stk = cheri_bounds_set_exact(sealer, 1);
-	sealer += 1;
+		sealer_trusted_stk = cheri_bounds_set_exact(sealer, 1);
+		sealer += 1;
+	} else {
+		if (cheri_sealcap_alloc(&sealer_pltgot) != 0)
+			rtld_fatal("cheri_sealcap_alloc(&sealer_pltgot)");
+		if (cheri_sealcap_alloc(&sealer_tcb) != 0)
+			rtld_fatal("cheri_sealcap_alloc(&sealer_tcb)");
+		if (cheri_sealcap_alloc(&sealer_trusted_stk) != 0)
+			rtld_fatal("cheri_sealcap_alloc(&sealer_trusted_stk)");
+	}
 
 	/*
 	 * All libraries have been loaded. Create and initialise a stack lookup
