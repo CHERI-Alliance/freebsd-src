@@ -49,7 +49,12 @@ static __inline void
 _tcb_set(struct tcb *tcb)
 {
 #ifdef __CHERI__
-	__asm __volatile("msr   ctpidr_el0, %0" :: "C" (tcb));
+#if defined(IN_RTLD) && defined(CHERI_LIB_C18N)
+	if (ld_c18n_enabled)
+		__asm __volatile("msr   rctpidr_el0, %0" :: "C" (tcb));
+	else
+#endif
+		__asm __volatile("msr   ctpidr_el0, %0" :: "C" (tcb));
 #else
 	__asm __volatile("msr	tpidr_el0, %x0" :: "r" (tcb));
 #endif
@@ -61,7 +66,12 @@ _tcb_get(void)
 	struct tcb *tcb;
 
 #ifdef __CHERI__
-	__asm __volatile("mrs   %0, ctpidr_el0" : "=C" (tcb));
+#if defined(IN_RTLD) && defined(CHERI_LIB_C18N)
+	if (ld_c18n_enabled)
+		__asm __volatile("mrs   %0, rctpidr_el0" : "=C" (tcb));
+	else
+#endif
+		__asm __volatile("mrs   %0, ctpidr_el0" : "=C" (tcb));
 #else
 	__asm __volatile("mrs	%x0, tpidr_el0" : "=r" (tcb));
 #endif
